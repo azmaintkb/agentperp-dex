@@ -1,0 +1,87 @@
+{
+  "network": "bscMainnet",
+  "chainId": 56,
+  "version": "v3",
+  "deployedAt": "2026-12-02T23:33:38.886Z",
+  "deployer": "0x27eACc82B81d5cadc926FCF1C5cE94755e7C163C",
+  "ownerTarget": "0x7A36eD2ddA7f41211e1f9F1Ef406e3D2B402b95A",
+  "feeRecipient": "0x7A36eD2ddA7f41211e1f9F1Ef406e3D2B402b95A",
+  "contracts": {
+    "agc": "0x63dea5aCdbE1F27c968907D08610A5f0A0284bA6",
+    "wbnb": "0xbb4CdB9CBd36B01bD1cBaEBF2De08d9173bc095c",
+    "agentIdRegistry": "0x60B9262456dE011F7d15a54CdD8c48bAaa8B022F",
+    "oracleV3": "0xe610f13B9b701EAd414140d047D0C93BFd5e4a8F",
+    "vaultV3": "0x01a0B883c7Edd861dD97D1e20cc9145669F31ecF",
+    "rewardsV3": "0x0c5EF1780E7A674e559a8Ad8aD10ED618c3110B7",
+    "lensV3": "0x96123E67354433669641596Fd93e03E447F6Eac3"
+  },
+  "markets": [
+    {
+      "id": 0,
+      "symbol": "AGCBNB",
+      "poolType": "V2",
+      "pool": "0xE56041CdDBB46DB01c67B7A62684F428a04Db8C6",
+      "baseToken": "0x63dea5aCdbE1F27c968907D08610A5f0A0284bA6",
+      "maxLeverage": 5
+    },
+    {
+      "id": 1,
+      "symbol": "AIBNB",
+      "poolType": "V2",
+      "pool": "0x6c3d8b927B8c38d5907aE64b17804871c97CEf97",
+      "baseToken": "0x2a60AaB19b182B5C4b47fffC066ADA06Ab27924f",
+      "maxLeverage": 5
+    },
+    {
+      "id": 2,
+      "symbol": "STARSAIBNB",
+      "poolType": "V3",
+      "pool": "0x38fbdD5ce58a73De08e670AD114b2A78c4298956",
+      "baseToken": "0x81c3Ab2C7EE773aF2AC823b8CEF3c430ef11F039",
+      "maxLeverage": 3
+    },
+    {
+      "id": 3,
+      "symbol": "BINANCELIFEBNB",
+      "poolType": "V2",
+      "pool": "0x66f289De31EEF70d52186729d2637Ac978CFC56B",
+      "baseToken": "0x924fa68a0FC644485b8df8AbfA0A41C2e7744444",
+      "maxLeverage": 5
+    },
+    {
+      "id": 4,
+      "symbol": "BTCBBNB",
+      "poolType": "V2",
+      "pool": "0x61EB789d75A95CAa3fF50ed7E47b96c132fEc082",
+      "baseToken": "0x7130d2A12B9BCbFAe4f2634d864A1Ee1Ce3Ead9c",
+      "maxLeverage": 5
+    },
+    {
+      "id": 5,
+      "symbol": "ETHBNB",
+      "poolType": "V2",
+      "pool": "0x74E4716E431f45807DCF19f284c7aA99F18a4fbc",
+      "baseToken": "0x2170Ed0880ac9A755fd29B2688956BD959F933F8",
+      "maxLeverage": 5
+    }
+  ],
+  "feeSplit": {
+    "tradeFeeBps": 10,
+    "burnBps": 5000,
+    "lpBps": 3500,
+    "referrerBps": 1000,
+    "ownerBps": 500,
+    "unreferredLpBps": 4500
+  },
+  "freeTrialDefault": {
+    "marketId": 0,
+    "collateralAgc": "25000",
+    "leverage": 5,
+    "sizeAgc": "125000",
+    "closeBonusAgc": "5000",
+    "bonusMinHoldSeconds": 300,
+    "unlockSeconds": 259200,
+    "maxProfitMult": 2,
+    "maxReservedBps": 2500
+  }
+}

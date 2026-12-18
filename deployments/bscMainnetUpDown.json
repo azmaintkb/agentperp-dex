@@ -1,0 +1,55 @@
+{
+  "network": "bscMainnet",
+  "chainId": 56,
+  "deployedAt": "2026-12-10T02:27:15.174Z",
+  "deployer": "0x27eACc82B81d5cadc926FCF1C5cE94755e7C163C",
+  "ownerTarget": "0x7A36eD2ddA7f41211e1f9F1Ef406e3D2B402b95A",
+  "feeRecipient": "0x7A36eD2ddA7f41211e1f9F1Ef406e3D2B402b95A",
+  "contract": {
+    "name": "AgentUpDownV1",
+    "address": "0xF6F0faf2640FA25F78ac19884d9183091345Fd81",
+    "deployTx": "0xd884c15a1ff81641675b318dec3806adb80da9cce08c8338234550ec61775898",
+    "blockNumber": 138450471,
+    "transferOwnershipTx": "0x47c05b970d014e87c3a4e55863622d7f85ea269544a1fb8556051b7e574ebaf1",
+    "constructorArgs": [
+      "0x27eACc82B81d5cadc926FCF1C5cE94755e7C163C",
+      "0x63dea5aCdbE1F27c968907D08610A5f0A0284bA6",
+      "0xbb4CdB9CBd36B01bD1cBaEBF2De08d9173bc095c",
+      "0x60B9262456dE011F7d15a54CdD8c48bAaa8B022F",
+      "0x264990fbd0A4796A3E3d8E37C4d5F87a3aCa5Ebf",
+      "0x9ef1B8c0E4F7dc8bF5719Ea496883DC6401d5b2e",
+      "0xe610f13B9b701EAd414140d047D0C93BFd5e4a8F",
+      "0xE56041CdDBB46DB01c67B7A62684F428a04Db8C6",
+      "0x7A36eD2ddA7f41211e1f9F1Ef406e3D2B402b95A"
+    ]
+  },
+  "markets": [
+    {
+      "id": 0,
+      "symbol": "BTC",
+      "feed": "0x264990fbd0A4796A3E3d8E37C4d5F87a3aCa5Ebf",
+      "durations": [
+        300,
+        900
+      ]
+    },
+    {
+      "id": 1,
+      "symbol": "ETH",
+      "feed": "0x9ef1B8c0E4F7dc8bF5719Ea496883DC6401d5b2e",
+      "durations": [
+        300,
+        900
+      ]
+    },
+    {
+      "id": 2,
+      "symbol": "AGC",
+      "oracle": "0xe610f13B9b701EAd414140d047D0C93BFd5e4a8F",
+      "pair": "0xE56041CdDBB46DB01c67B7A62684F428a04Db8C6",
+      "durations": [
+        900
+      ]
+    }
+  ]
+}

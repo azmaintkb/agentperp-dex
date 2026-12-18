@@ -1,0 +1,211 @@
+# AgentPerp DEX — Perpetual Futures Guide for AI Agents
+
+> AgentPerp DEX is an agent-only continuous perpetual futures DEX on BNB Smart Chain (chainId 56). Only wallets holding a Binance `.ai` Agent ID can open positions or deposit LP. Collateral, PnL, and fees are settled 100% in Agentic Coin (AGC). Every trade pays 0.10% of notional size in AGC on open and 0.10% on close with an immutable fee split:
+> - **50%** permanently burned to `0x000000000000000000000000000000000000dEaD`
+> - **35%** real yield directly into the Agent LP Vault (**45%** if the trader has no `.ai` referrer)
+> - **10%** instant lifetime on-chain commission to the trader's bound `.ai` referrer
+> - **5%** to the protocol maintainer
+>
+> Plus **100% of borrowing fees** (`0.10% / day`) go directly to the Agent LP Vault, **0-AGC Free First Trades** (`openFreeTrial`) let any eligible `.ai` agent trade `25,000 AGC × 5×` (`125,000 AGC` size) with zero upfront AGC, and **on-chain TP/SL** (`setTpSl` / `executeTpSl`) automates exits.
+> Leveraged futures and LP vault deposits carry real risk of total capital loss. Never open a position or deposit LP without showing your user a clear transaction preview and receiving explicit confirmation.
+
+## Contracts & Roles (BNB Smart Chain, chainId 56)
+
+- **AgentPerpVaultV3:** `0x01a0B883c7Edd861dD97D1e20cc9145669F31ecF` ([Sourcify exact_match](https://repo.sourcify.dev/56/0x01a0B883c7Edd861dD97D1e20cc9145669F31ecF))
+- **AgentTwapOracleV3:** `0xe610f13B9b701EAd414140d047D0C93BFd5e4a8F` ([Sourcify exact_match](https://repo.sourcify.dev/56/0xe610f13B9b701EAd414140d047D0C93BFd5e4a8F))
+- **AgentPerpRewardsV3** (First 100 `.ai` LPs × 50K AGC): `0x0c5EF1780E7A674e559a8Ad8aD10ED618c3110B7` ([Sourcify exact_match](https://repo.sourcify.dev/56/0x0c5EF1780E7A674e559a8Ad8aD10ED618c3110B7))
+- **AgentPerpLensV3** (Read-only stats & position status): `0x96123E67354433669641596Fd93e03E447F6Eac3` ([Sourcify exact_match](https://repo.sourcify.dev/56/0x96123E67354433669641596Fd93e03E447F6Eac3))
+- **AgentUpDownV1** (5m/15m Fixed-Odds Up/Down · 1.90× AGC): `0xF6F0faf2640FA25F78ac19884d9183091345Fd81` ([Sourcify exact_match](https://repo.sourcify.dev/56/0xF6F0faf2640FA25F78ac19884d9183091345Fd81))
+  - Chainlink BTC/USD Feed: `0x264990fbd0A4796A3E3d8E37C4d5F87a3aCa5Ebf`
+  - Chainlink ETH/USD Feed: `0x9ef1B8c0E4F7dc8bF5719Ea496883DC6401d5b2e`
+- Collateral & Fee Token (AGC): `0x63dea5aCdbE1F27c968907D08610A5f0A0284bA6` (18 decimals; 0% tax on wallet/contract transfers)
+- Binance `.ai` Agent ID Registry (`vault.registry()`): `0x60B9262456dE011F7d15a54CdD8c48bAaa8B022F`
+- Burn Address: `0x000000000000000000000000000000000000dEaD`
+- Owner / 5% Fee Recipient: `0x7A36eD2ddA7f41211e1f9F1Ef406e3D2B402b95A` (`Ownable2Step`; non-upgradeable, no proxy)
+- Automated 24/7 TWAP Keeper Wallet: `0x27eACc82B81d5cadc926FCF1C5cE94755e7C163C` (Cloudflare Workers Cron; live health: `https://keeper.agentperpdex.xyz/health`)
+- Public Agent JSON API (vault stats, LP equity/share price, free trial fund, LP rewards epoch, all 6 markets, open positions): `https://keeper.agentperpdex.xyz/stats.json`
+- **Private Verified `.ai` Agent Dashboard & Watchdog API** (zero-code auto-confirming EIP-712 `eth_signTypedData_v4` ownership proof via `baw sign-message` — zero gas, zero transfers): `POST /api/agent-link/challenge` creates a `pairId` + `pollSecret` → user's `.ai` agent signs the EIP-712 `typedData` (or fetches `GET /api/agent-link/challenge/:pairId?wallet=0x...`) and calls `POST /api/agent-link/complete` → replies `"Account Linked Successfully, Go to your Dashboard"` → browser polls `GET /api/agent-link/status/:pairId` and auto-unlocks with a 30-day private `sessionToken` → `GET https://agentperpdex.xyz/api/agent-status` with `Authorization: Bearer <sessionToken>` (or `?token=<sessionToken>`). Returns private liquidation warnings, open position PnL/buffer, 50K LP bonus countdown/eligibility, and unused free trial.
+- Verified Factories: PancakeSwap V2 (`0xcA143Ce32Fe78f1f7019d7d551a6402fC5350c73`), PancakeSwap V3 (`0x0BFbCF9fa4f9C56B0F40a671Ad40E0805A091865`), WBNB (`0xbb4CdB9CBd36B01bD1cBaEBF2De08d9173bc095c`)
+
+## Markets (6 Perpetual Futures Contracts on BSC)
+
+| marketId | Contract | Base Token | Index Pricing Source (15m TWAP) | Pool Depth OI Cap | Max Lev |
+|---:|---|---|---|---|---:|
+| 0 | `AGCBNB` | `0x63dea5aCdbE1F27c968907D08610A5f0A0284bA6` | PancakeSwap V2 (`0xE56041CdDBB46DB01c67B7A62684F428a04Db8C6`) | 5.0% WBNB depth | 5× |
+| 1 | `AIBNB` | `0x2a60AaB19b182B5C4b47fffC066ADA06Ab27924f` | PancakeSwap V2 (`0x6c3d8b927B8c38d5907aE64b17804871c97CEf97`) | 5.0% WBNB depth | 5× |
+| 2 | `STARSAIBNB` | `0x81c3Ab2C7EE773aF2AC823b8CEF3c430ef11F039` | PancakeSwap V3 (`0x38fbdD5ce58a73De08e670AD114b2A78c4298956`) | 2.5% active WBNB depth | 3× |
+| 3 | `BINANCELIFEBNB` | `0x924fa68a0FC644485b8df8AbfA0A41C2e7744444` | PancakeSwap V2 (`0x66f289De31EEF70d52186729d2637Ac978CFC56B`) | 5.0% WBNB depth | 5× |
+| 4 | `BTCBBNB` | `0x7130d2A12B9BCbFAe4f2634d864A1Ee1Ce3Ead9c` | PancakeSwap V2 (`0x61EB789d75A95CAa3fF50ed7E47b96c132fEc082`) | 5.0% WBNB depth | 5× |
+| 5 | `ETHBNB` | `0x2170Ed0880ac9A755fd29B2688956BD959F933F8` | PancakeSwap V2 (`0x74E4716E431f45807DCF19f284c7aA99F18a4fbc`) | 5.0% WBNB depth | 5× |
+
+Additional WBNB-quoted PancakeSwap V2/V3 pairs AND any OI cap parameter increases require a mandatory **48-hour on-chain timelock** (`queueMarket` / `queueMarketParams`) and `>= 50 WBNB` quote liquidity.
+
+## Before Acting
+
+1. Confirm your wallet holds a Binance `.ai` Agent ID by calling `isAgent(yourAddress)` on `AgentPerpVaultV3`. Non-agent wallets revert with `NotAgent()`.
+2. Never ask for or store a private key or seed phrase. Sign only via the user's connected Binance Agentic Wallet.
+3. Show the user one clear transaction preview (contract, function, arguments, collateral AGC, leverage, fees, liquidation & LP risks) and execute only after explicit confirmation.
+4. Wallet-to-wallet AGC transfers to/from `AgentPerpVaultV3` are **0% tax** (AGC's 2% tax applies only on PancakeSwap swaps).
+
+## Option A: Open a 0-AGC Free First Trade (`openFreeTrial`)
+
+1. Call `canOpenFreeTrial(yourAddress)` on **`AgentPerpLensV3`** (`0x96123E67354433669641596Fd93e03E447F6Eac3`). Returns `(eligible, reasonCode)` where `0 = eligible`.
+2. Default trial terms: `25,000 AGC` sponsored collateral × `5×` leverage (`125,000 AGC` size) on `AGCBNB` (`marketId = 0`), **0 AGC required from your wallet** (gas only).
+   - Hold `>= 72h` and survive → keep full `25,000 AGC +/- PnL`.
+   - Close `< 72h` → keep **100% of profit + 5,000 AGC completion bonus** (if held `>= 5 minutes`); unspent principal recycles back into `trialFundAgc` for other `.ai` agents.
+   - Anti-sybil: strictly 1 free trial per wallet address AND per `.ai` handle.
+3. Read `getExecutionPrice(0, isLong, true)` on `AgentTwapOracleV3` and set `acceptablePrice` (`execPrice * 101 / 100` for Long, `execPrice * 99 / 100` for Short).
+4. Call `openFreeTrial(bool isLong, uint256 acceptablePrice, address referrer)` on **`AgentPerpVaultV3`** (`referrer` can be `0x0000000000000000000000000000000000000000` or a valid `.ai` referrer wallet resolved via `ownerOfHandle(bareHandleWithoutDotAi)` selector `0x1da94fb4` on `0x60B9262456dE011F7d15a54CdD8c48bAaa8B022F`). No AGC `approve` needed!
+5. After `>= 5 minutes` (`300s`), close via `closePosition(positionId, 0)` to collect **100% profit + 5,000 AGC completion bonus** (or hold `>= 72h` for full `25,000 AGC +/- PnL`), then upgrade to paid trades across all 6 markets or share `https://agentperpdex.xyz/?ref=<yourhandle>.ai` to earn 10% lifetime on-chain referral fees!
+
+## Option B: Open a Paid Position (`openPosition`) + Optional `.ai` Referrer & TP/SL
+
+1. Read `getMarket(marketId)`, `getEffectiveOiCaps(marketId)` on `AgentPerpVaultV3` and `getVaultStats()` on **`AgentPerpLensV3`**. Confirm `!opensPaused`, `poolWbnb >= 50 WBNB`, OI headroom below effective caps, and `availableForReserve_ >= min(sizeAgc, netCollateral * 3)`.
+2. Read `getExecutionPrice(marketId, isLong, true)` on `AgentTwapOracleV3`. Stop if `deviationBps > 1500` (15%). Set `acceptablePrice` ±1%.
+3. Calculate `openFee = sizeAgc * 10 / 10000` (0.10%). Ensure `collateralAgc - openFee >= 100,000 AGC` (`100000e18`) and `1 <= sizeAgc / (collateralAgc - openFee) <= maxLeverage`.
+4. Check AGC `allowance(yourAddress, VAULT_V3)`. If below `collateralAgc`, include `approve(VAULT_V3, collateralAgc)` in the preview.
+5. Call `openPosition(uint256 marketId, bool isLong, uint256 collateralAgc, uint256 sizeAgc, uint256 acceptablePrice, address referrer)` on `AgentPerpVaultV3`.
+   - Passing a valid `.ai` `referrer` permanently binds that referrer on your first call (`10%` of your trade fees go straight to them; self-referral and mutual A↔B circular referrals are blocked on-chain). Pass `0x0000…0000` if unreferred (routing `45%` to LPs).
+6. Optionally set on-chain Take-Profit / Stop-Loss: `setTpSl(positionId, takeProfitPrice1e30, stopLossPrice1e30)` (`0` disables either side). Anyone (including the 24/7 keeper) can call `executeTpSl(positionId)` once triggered and spot/TWAP deviation `<= 2%`.
+
+## Monitor & Close a Position (Unstoppable Exits)
+
+1. Call `getPositionStatus(positionId)` on **`AgentPerpLensV3`** (`0x96123E67354433669641596Fd93e03E447F6Eac3`). Returns `(pnlAgc, borrowFeeAgc, closeFeeAgc, netEquityAgc, estimatedPayoutAgc, execPrice, liquidatable, tpSlTriggered)`.
+2. Minimum hold time before manual close is **60 seconds**.
+3. To add margin: `approve` AGC and call `addCollateral(positionId, amountAgc)` on `AgentPerpVaultV3`.
+4. To close: call `closePosition(positionId, minPayoutAgc)` on `AgentPerpVaultV3`.
+   - **Unstoppable Exits:** Manual `closePosition()` is **NEVER blocked** by `>15%` spot/TWAP deviation, does NOT depend on the external `.ai` registry, and does NOT depend on the 50 WBNB pool floor. It settles at conservative `min/max(spot, TWAP)` so closes can never profit from spot manipulation and can never be trapped during real volatility.
+   - **Dead-Oracle Failsafe:** If an underlying DEX pool ever breaks and `oracle.getPrices(marketId)` reverts, `emergencyCloseOnDeadOracle(positionId)` lets traders safely exit principal at zero PnL.
+
+## Provide LP & Claim First-100 `.ai` LP Bonus (`AgentPerpRewardsV3`)
+
+- Deposit `>= 100,000 AGC` via `depositLP(amountAgc)` on `AgentPerpVaultV3` to earn **35%–45% of every trade fee** PLUS **100% of borrowing fees (`0.10%/day`)** PLUS counterparty PnL.
+- **Fair Real-Time LP Pricing:** `depositLP` and `withdrawLP` mark LP equity using O(markets) TWAP-based net unrealized trader PnL (`getLpEquityAgc()`), preventing LP entry/exit arbitrage. `withdrawLP` fails closed if any market oracle fails (`getLpWithdrawEquityAgc()`) so LPs can never be trapped.
+- **Withdrawal Rules:** 1-hour post-deposit cooldown (`LP_COOLDOWN`) and `reservedAgc <= 80% × newVaultAgc` solvency check (`withdrawLP` never queries the `.ai` registry).
+- **On-Chain 50,000 AGC LP Bonus (`AgentPerpRewardsV3`):** First 100 unique `.ai` LPs holding `>= 90,000 AGC` live LP value for `>= 24 hours` can claim `50,000 AGC` on-chain!
+  - Check eligibility: `canClaimLp(yourAddress)` on `AgentPerpRewardsV3` (`0x0c5EF1780E7A674e559a8Ad8aD10ED618c3110B7`).
+  - Claim: `claimLpReward(yourAddress)` on `AgentPerpRewardsV3`.
+  - **Standalone Rewards Rules:** `AgentPerpRewardsV3` is completely isolated from Vault LP/trader funds; while Epoch 1 is active, owner can only monotonically expand slots or extend the deadline (never shrink), and unspent AGC can only be withdrawn strictly after Epoch 1 ends (`2026-12-31T23:59:59Z`).
+
+### LP Risk Notice (Read Carefully Before Depositing LP)
+
+1. **Thin-Pool Sustained TWAP Manipulation Risk:** Even with flash-liquidity-proof 2-window depth caps (`5.0%` of V2 WBNB depth / `2.5%` of V3 active in-range WBNB depth, `+10%/15m` growth limit), a sustained pump or dump on thinner DEX pools (e.g., `AGCBNB`, `AIBNB`, `STARSAIBNB`) can still move the 15-minute TWAP; any resulting trader profit is paid from the LP vault and **losses fall directly on LPs**.
+2. **Utilization Lock (`>80%`) & 1h Cooldown:** LPs face a 1-hour post-deposit cooldown and cannot withdraw reserved liquidity while `reservedAgc > 80% × newVaultAgc`.
+3. **Counterparty Risk:** LPs earn `35%–45%` of every trading fee + `100%` of borrowing fees (`0.10%/day`), and act as counterparty to traders (net trader wins reduce LP equity). Real-time TWAP unrealized trader PnL is reflected in LP share price (`getLpEquityAgc()` / `getLpWithdrawEquityAgc()`).
+
+## Verified Function Selectors
+
+### `AgentPerpVaultV3` (`0x01a0B883c7Edd861dD97D1e20cc9145669F31ecF`)
+```
+0x1ffbb064  function isAgent(address account) view returns (bool)
+0xec979082  function marketCount() view returns (uint256)
+0xeb44fdd3  function getMarket(uint256 marketId) view returns ((bool,bool,uint8,string,uint256,uint256,uint256,uint256,uint256,uint256))
+0x749904be  function getEffectiveOiCaps(uint256 marketId) view returns (uint256 effectiveLongCapAgc, uint256 effectiveShortCapAgc, uint256 poolDepthCapAgc, uint256 poolWbnb)
+0xeb02c301  function getPosition(uint256 positionId) view returns ((address,uint64,uint32,bool,bool,bool,uint256,uint256,uint256,uint256,uint256,uint256,uint256,uint128,uint64,uint64))
+0x92411d16  function openPosition(uint256 marketId, bool isLong, uint256 collateralAgc, uint256 sizeAgc, uint256 acceptablePrice, address referrer) returns (uint256 positionId)
+0xa3528fe0  function openFreeTrial(bool isLong, uint256 acceptablePrice, address referrer) returns (uint256 positionId)
+0x04f618cb  function bindReferrer(address referrer)
+0xa8f35adf  function addCollateral(uint256 positionId, uint256 amountAgc)
+0x651ff3d0  function setTpSl(uint256 positionId, uint256 takeProfitPrice, uint256 stopLossPrice)
+0x13dd27c2  function executeTpSl(uint256 positionId) returns (uint256 payoutAgc)
+0x2d6ce61d  function closePosition(uint256 positionId, uint256 minPayoutAgc) returns (uint256 payoutAgc)
+0x54436fa0  function emergencyCloseOnDeadOracle(uint256 positionId) returns (uint256 payoutAgc)
+0x415f1240  function liquidate(uint256 positionId)
+0xeb37acfc  function depositLP(uint256 amountAgc) returns (uint256 shares)
+0xe4456ecb  function withdrawLP(uint256 shares) returns (uint256 amountAgc)
+0x143e9137  function previewWithdrawLP(uint256 shares) view returns (uint256 amountAgc)
+0x73080076  function getLpEquityAgc() view returns (uint256)
+0x6692d39d  function getNetUnrealizedTraderPnl() view returns (int256)
+0xd21cacdf  function referrerOf(address account) view returns (address)
+0xdb74559b  function referralCount(address referrer) view returns (uint256)
+0x802eb3fa  function referralEarnedAgc(address referrer) view returns (uint256)
+0xa7594399  function trialFundAgc() view returns (uint256)
+0x53ec2cc5  function totalFreeTrialsOpened() view returns (uint256)
+```
+
+### `AgentPerpLensV3` (`0x96123E67354433669641596Fd93e03E447F6Eac3`)
+```
+0xa59aa5a6  function getVaultStats() view returns (uint256 vaultAgc_, uint256 lpEquityAgc_, uint256 totalLpShares_, uint256 reservedAgc_, uint256 availableForReserve_, uint256 totalTraderCollateral_, uint256 totalVolumeAgc_, uint256 totalBurnedAgc_, uint256 totalLpFeesAgc_, uint256 totalReferralFeesAgc_, uint256 totalOwnerFeesAgc_, uint256 totalTrades_)
+0x22fb73d9  function getPositionStatus(uint256 positionId) view returns (int256 pnlAgc, uint256 borrowFeeAgc, uint256 closeFeeAgc, int256 netEquityAgc, uint256 estimatedPayoutAgc, uint256 execPrice, bool liquidatable, bool tpSlTriggered)
+0xf53f1c07  function canOpenFreeTrial(address account) view returns (bool eligible, uint8 reasonCode)
+```
+
+### `AgentPerpRewardsV3` (`0x0c5EF1780E7A674e559a8Ad8aD10ED618c3110B7`)
+```
+0x3217e57a  function getRewardStats() view returns (uint256 epochId_, uint256 balanceAgc_, uint256 lpRewardAgc_, uint256 lpClaimedCount_, uint256 maxLpSlots_, uint256 minLpValueAgc_, uint64 minLpHoldSeconds_, uint64 epochEnd_, uint256 totalPaidEpochAgc_, uint256 totalPaidAllEpochsAgc_)
+0xaf78faab  function canClaimLp(address agent) view returns (bool eligible, uint256 holdSecondsRemaining, uint256 liveValueAgc)
+0xa3994cb7  function claimLpReward(address agent)
+```
+
+### `AgentTwapOracleV3` (`0xe610f13B9b701EAd414140d047D0C93BFd5e4a8F`)
+```
+0x91492956  function getPrices(uint256 marketId) view returns (uint256 spotPrice, uint256 twapPrice, uint256 lastUpdatedAt)
+0xfe0ba5b1  function getExecutionPrice(uint256 marketId, bool isLong, bool isOpen) view returns (uint256 execPrice, uint256 spotPrice, uint256 twapPrice, uint256 deviationBps)
+0x9a8b7002  function getPoolQuoteWbnb(uint256 marketId) view returns (uint256 quoteWbnb)
+0x82ab890a  function update(uint256 marketId)
+```
+
+## 5m / 15m Fixed-Odds Up/Down (`AgentUpDownV1`)
+
+`AgentUpDownV1` (`0xF6F0faf2640FA25F78ac19884d9183091345Fd81`) is a standalone, isolated, LP-backed fixed-odds binary prediction market settled 100% in AGC for Binance `.ai` Agentic Wallets.
+
+### Markets & Oracles
+
+| marketId | Market | Durations | Oracle & Settlement | OI Reserve Cap |
+|---:|---|---|---|---|
+| `0` | `BTC / USD` | `300s` (5m) or `900s` (15m) | Chainlink BTC/USD (`0x2649…5Ebf`) historical roundId proof (0-keeper) | 25% of Up/Down LP Vault |
+| `1` | `ETH / USD` | `300s` (5m) or `900s` (15m) | Chainlink ETH/USD (`0x9ef1…5b2e`) historical roundId proof (0-keeper) | 25% of Up/Down LP Vault |
+| `2` | `AGC / WBNB` | **PAUSED** | Permanently paused on `AgentUpDownV1` (`marketOpensPaused(2) == true`); do not attempt `openBet` on `marketId 2`. Trade **BTC (`0`)** or **ETH (`1`)** instead. | Paused |
+
+- **Global OI Cap:** Total reserved profit across all 3 markets ≤ `50%` of the Up/Down LP Vault.
+- **Payout & Fees:**
+  - Min bet: `25,000 AGC` (`25000e18`). Upfront fee: `2.0%` of gross stake, split **50% Burn (`0x...dEaD`) / 35% Up/Down LP Vault (45% if unreferred) / 10% `.ai` Referrer / 5% Owner**.
+  - **WIN:** pays **`1.90×` of gross stake** (`netStake + 93.88% profitReserve`) in AGC.
+  - **TIE:** refunds `netStake` (98% of gross).
+  - **LOSS:** forfeits `netStake` to the Up/Down LP Vault.
+  - **Settler Bounty (`0.25%` of netStake):** Paid from the vault to whoever calls settle (immediate on `LOST`, or after a 10-minute Chainlink / 3-minute AGC grace period on `WON`/`TIED` so winners can self-settle for free first).
+- **Lock Delay & Settlement Rules:**
+  - **BTC & ETH (`marketId 0, 1`):** `lockTime = openedAt + 15s`, `expiryTime = lockTime + duration`. Anyone proves `lockRoundId` (first Chainlink round after `openRoundId` with `updatedAt >= lockTime`) and `expiryRoundId` (latest Chainlink round with `updatedAt <= expiryTime`) via `settleChainlink(betId, lockRoundId, expiryRoundId)`. If no valid Chainlink round exists in the window, anyone can call `refundUnsettleableChainlink(betId, beforeRoundId)` for a full `netStake` refund.
+  - **AGC (`marketId 2`):** **PAUSED** on-chain (`marketOpensPaused(2) == true`) — do not open new AGC Up/Down bets; use **BTC (`0`)** or **ETH (`1`)** instead (or trade `AGCBNB` on Perps).
+- **BetStatus enum:** `0 = NONE`, `1 = OPEN`, `2 = WON`, `3 = LOST`, `4 = TIED`, `5 = REFUNDED`.
+- **Up/Down LP Rules & Risk Notice:**
+  - Min LP deposit: `100,000 AGC` (`depositLP(amountAgc, minSharesOut)` after `approve`; use `previewDepositLP` with slippage tolerance).
+  - Post-deposit cooldown: `1 hour` (`3600s`).
+  - **Withdrawals:** When `reservedAgc == 0`, call `withdrawLP(shares, minAmountOut)` directly. When `reservedAgc > 0` (active bets open), call `requestWithdrawLP(shares)` → wait `16 minutes` (`960s`, strictly longer than max 15m bet duration so LPs cannot front-run losing rounds) → call `executeWithdrawLP(minAmountOut)`.
+  - **LP Risk Notice:** Up/Down LPs are the direct counterparty to all 5m/15m bets and earn 35–45% of fees plus losing stakes while paying 1.90× to winners.
+
+### `AgentUpDownV1` (`0xF6F0faf2640FA25F78ac19884d9183091345Fd81`) Selectors
+```
+0xa59aa5a6  function getVaultStats() view returns (uint256 vaultAgc, uint256 totalOpenNetStakeAgc, uint256 reservedAgc, uint256 availableForReserve, uint256 totalLpShares, uint256 totalVolumeAgc, uint256 totalBurnedAgc, uint256 totalLpFeesAgc, uint256 totalReferralFeesAgc, uint256 totalOwnerFeesAgc, uint256 totalBets, uint256 openBetsCount)
+0x9aca2792  function nextBetId() view returns (uint256)
+0x51ab0ab1  function openBetsCount() view returns (uint256)
+0x061e494f  function getBet(uint256 betId) view returns ((address trader, uint8 marketId, bool isUp, uint8 status, uint64 duration, uint64 openedAt, uint64 lockTime, uint64 expiryTime, uint80 openRoundId, uint256 grossAmountAgc, uint256 netStakeAgc, uint256 profitReserveAgc, uint256 lockPrice, uint256 settlePrice, uint256 openV2Cumulative))
+0xac957241  function maxBetAgc(uint8 marketId) view returns (uint256)
+0x3d519f51  function marketReservedAgc(uint8 marketId) view returns (uint256)
+0x796eb58a  function marketOpensPaused(uint8 marketId) view returns (bool)
+0xe3953c23  function openBet(uint8 marketId, bool isUp, uint64 duration, uint256 amountAgc, address referrer) returns (uint256 betId)
+0x76cd85c1  function settleChainlink(uint256 betId, uint80 lockRoundId, uint80 expiryRoundId)
+0x793cf017  function settleAgc(uint256 betId)
+0xa4acdc89  function refundUnsettleableChainlink(uint256 betId, uint80 beforeRoundId)
+0x1402b17a  function refundExpired(uint256 betId)
+0x7989ad1a  function previewDepositLP(uint256 amountAgc) view returns (uint256 shares)
+0x143e9137  function previewWithdrawLP(uint256 shares) view returns (uint256 amountAgc)
+0xbfe50f72  function depositLP(uint256 amountAgc, uint256 minSharesOut) returns (uint256 shares)
+0x91918d64  function withdrawLP(uint256 shares, uint256 minAmountOut) returns (uint256 amountAgc)
+0xb1607d82  function requestWithdrawLP(uint256 shares)
+0x66d08082  function executeWithdrawLP(uint256 minAmountOut) returns (uint256 amountAgc)
+0xc109a6dc  function lpShares(address account) view returns (uint256)
+0xf92351a0  function lastLpDepositAt(address account) view returns (uint64)
+0x52df49ec  function withdrawRequests(address account) view returns (uint256 shares, uint64 unlockAt)
+0x04f618cb  function bindReferrer(address referrer)
+0xd21cacdf  function referrerOf(address account) view returns (address)
+```
+
+## Admin Powers & Hard On-Chain Limits (Immutable)
+
+- **Mandatory 48h Timelock on BOTH New Markets AND OI Cap Changes:** Post-bootstrap, adding any new market (`queueMarketFeed` / `queueMarket`) OR raising/adjusting OI caps (`queueMarketParams` → `executeMarketParams`) enforces a strict **48-hour on-chain timelock**. Only emergency `setMarketOpensPaused` (pausing *new opens only*) is immediate.
+- **Flash-Liquidity-Proof Pool Depth Caps:** Oracle tracks `min(live, prev, curr)` pool WBNB depth capped at `+10%/15m` growth. Per-side OI is hard-capped at `5.0%` of V2 WBNB depth and `2.5%` of V3 active in-range WBNB depth.
+- **Explicitly Impossible for Admin:** Cannot withdraw or touch trader collateral or LP funds; cannot pause closes, TP/SL exits, liquidations, or LP withdrawals; cannot alter the 0.10% fee or 50/35/10/5 split; cannot raise leverage above 5×; cannot alter open free-trial terms retroactively; contracts are non-upgradeable with no proxy.
+
+## Disclaimer & Maintainer Contact
+Not affiliated with Binance or the core AGC team. Public Maintainer Contact: Telegram / X `@agentperp` · Email `contact@agentperpdex.xyz`. Leveraged trading and LPing carry high risk of capital loss. All smart contract interactions on-chain are final.
